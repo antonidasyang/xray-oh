@@ -1,6 +1,6 @@
 import { Phase } from '../service/CommonEvents';
-import { ConfigStore } from '../service/ConfigStore';
-import { VpnController } from '../service/VpnController';
+import { Profile, ProfileStore } from '../service/ProfileStore';
+import { VpnController, isLive } from '../service/VpnController';
 import { buildXrayConfig } from '../service/XrayConfig';
 
 const PHASE_TEXT: Record<string, string> = {
@@ -12,92 +12,170 @@ const PHASE_TEXT: Record<string, string> = {
 };
 
 const PHASE_COLOR: Record<string, string> = {
-  'DISCONNECTED': '#5F6368',
+  'DISCONNECTED': '#8A8F98',
   'CONNECTING': '#FF9500',
-  'CONNECTED': '#34C759',
+  'CONNECTED': '#30C26B',
   'STOPPING': '#FF9500',
-  'ERROR': '#FF3B30',
+  'ERROR': '#FF453A',
 };
+
+const ACCENT = '#0A84FF';
 
 @Entry
 @Component
 struct Index {
   @StorageLink('vpnPhase') phase: Phase = 'DISCONNECTED';
   @StorageLink('vpnInfo') info: string = '';
-  @StorageLink('vpnLogs') logs: string[] = [];
   @StorageLink('xrayVersion') version: string = '';
-  @State config: string = '';
-  private logScroller: Scroller = new Scroller();
+  @StorageLink('activeProfileId') activeId: string = '';
+  @StorageLink('profiles') profiles: Profile[] = [];
+  @StorageLink('selectedProfileId') selectedId: string = '';
 
-  aboutToAppear(): void {
-    this.config = ConfigStore.load();
+  private live(): boolean {
+    return isLive(this.phase);
   }
 
-  private busy(): boolean {
-    return this.phase === 'CONNECTING' || this.phase === 'STOPPING';
+  private toast(message: string): void {
+    this.getUIContext().getPromptAction().showToast({ message, duration: 3000 });
   }
 
-  private async onConnect(): Promise<void> {
+  private async connect(p: Profile): Promise<void> {
     try {
-      // Validate here so mistakes show up before the VPN is touched.
-      buildXrayConfig(this.config);
+      buildXrayConfig(p.config);
     } catch (e) {
-      this.getUIContext().getPromptAction().showToast({ message: (e as Error).message, duration: 4000 });
+      this.toast(`${p.name}：${(e as Error).message}`);
       return;
     }
-    await ConfigStore.save(this.config);
-    await VpnController.connect(this.config);
+    await VpnController.connect(p);
+  }
+
+  private onToggle(): void {
+    if (this.live()) {
+      VpnController.disconnect();
+      return;
+    }
+    const p = ProfileStore.selected();
+    if (p) this.connect(p);
+  }
+
+  // Selecting another profile while connected switches the tunnel to it.
+  private onPick(p: Profile): void {
+    ProfileStore.select(p.id);
+    if (this.live() && this.activeId !== p.id && this.phase !== 'STOPPING') this.connect(p);
+  }
+
+  private openEditor(id: string): void {
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Editor', params: { id } });
+  }
+
+  private confirmDelete(p: Profile): void {
+    this.getUIContext().showAlertDialog({
+      title: '删除配置',
+      message: `删除“${p.name}”？`,
+      primaryButton: { value: '取消', action: (): void => {} },
+      secondaryButton: {
+        value: '删除', fontColor: '#FF453A',
+        action: (): void => {
+          if (this.live() && this.activeId === p.id) VpnController.disconnect();
+          ProfileStore.remove(p.id);
+        },
+      },
+    });
+  }
+
+  @Builder
+  rowMenu(p: Profile) {
+    Menu() {
+      MenuItem({ content: '编辑' }).onClick((): void => this.openEditor(p.id))
+      MenuItem({ content: '删除' }).onClick((): void => this.confirmDelete(p))
+    }
+  }
+
+  @Builder
+  statusCard() {
+    Row({ space: 10 }) {
+      Circle({ width: 10, height: 10 }).fill(PHASE_COLOR[this.phase] ?? '#8A8F98')
+      Column({ space: 2 }) {
+        Text(PHASE_TEXT[this.phase] ?? this.phase).fontSize(15).fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.ohos_id_color_text_primary'))
+        Text(this.info || (ProfileStore.selected()?.name ?? '还没有配置'))
+          .fontSize(12).fontColor($r('sys.color.ohos_id_color_text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Button(this.live() ? '断开' : '连接')
+        .height(30).fontSize(13).padding({ left: 16, right: 16 })
+        .backgroundColor(this.live() ? '#FF453A' : ACCENT)
+        .enabled(this.phase !== 'STOPPING' && (this.live() || this.selectedId !== ''))
+        .onClick((): void => this.onToggle())
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(12)
+    .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+  }
+
+  @Builder
+  profileRow(p: Profile) {
+    Row({ space: 10 }) {
+      Radio({ value: p.id, group: 'profiles' }).checked(p.id === this.selectedId)
+        .width(16).height(16).hitTestBehavior(HitTestMode.None)
+      Text(p.name).fontSize(14).layoutWeight(1).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontColor($r('sys.color.ohos_id_color_text_primary'))
+      if (this.live() && p.id === this.activeId) {
+        Text(PHASE_TEXT[this.phase]).fontSize(11).fontColor(PHASE_COLOR[this.phase])
+      }
+      Text('⋯').fontSize(18).width(28).textAlign(TextAlign.Center)
+        .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+        .bindMenu(this.rowMenu(p))
+    }
+    .width('100%')
+    .height(40)
+    .padding({ left: 12, right: 6 })
+    .onClick((): void => this.onPick(p))
   }
 
   build() {
     Column({ space: 12 }) {
-      Row({ space: 12 }) {
-        Circle({ width: 12, height: 12 }).fill(PHASE_COLOR[this.phase] ?? '#5F6368')
-        Text(PHASE_TEXT[this.phase] ?? this.phase).fontSize(20).fontWeight(FontWeight.Medium)
-        Text(this.info).fontSize(14).fontColor('#5F6368').layoutWeight(1).maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.phase === 'CONNECTED' || this.phase === 'CONNECTING' || this.phase === 'STOPPING') {
-          Button('断开').enabled(this.phase !== 'STOPPING').onClick((): void => {
-            VpnController.disconnect();
-          })
-        } else {
-          Button('连接').enabled(this.config.trim().length > 0).onClick((): void => {
-            this.onConnect();
-          })
-        }
-      }.width('100%')
-
-      Text('Xray 配置（JSON）').fontSize(14).fontColor('#5F6368').width('100%')
-      TextArea({ text: this.config, placeholder: '粘贴完整的 Xray JSON 配置：至少包含 outbounds。TUN 入站和 DNS 会自动补上。' })
-        .fontFamily('monospace')
-        .fontSize(13)
-        .height('40%')
-        .enabled(!this.busy() && this.phase !== 'CONNECTED')
-        .onChange((v: string): void => { this.config = v; })
+      this.statusCard()
 
       Row() {
-        Text(`日志${this.version ? '  ·  Xray ' + this.version : ''}`).fontSize(14).fontColor('#5F6368')
-          .layoutWeight(1)
-        Button('清空').fontSize(12).height(28).backgroundColor('#E8EAED').fontColor('#111418')
-          .onClick((): void => VpnController.clearLogs())
-      }.width('100%')
+        Text('配置').fontSize(13).fontColor($r('sys.color.ohos_id_color_text_secondary')).layoutWeight(1)
+        Text('＋ 添加').fontSize(13).fontColor(ACCENT).onClick((): void => this.openEditor(''))
+      }.width('100%').padding({ left: 4, right: 4 })
 
-      List({ scroller: this.logScroller }) {
-        ForEach(this.logs, (line: string, i: number) => {
-          ListItem() {
-            Text(line).fontFamily('monospace').fontSize(12).copyOption(CopyOptions.LocalDevice)
-          }
-        }, (line: string, i: number): string => `${i}:${line}`)
+      if (this.profiles.length === 0) {
+        Column({ space: 8 }) {
+          Text('还没有配置').fontSize(14).fontColor($r('sys.color.ohos_id_color_text_secondary'))
+          Text('点“＋ 添加”导入 Xray JSON 配置文件，或直接粘贴').fontSize(12)
+            .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+        }.layoutWeight(1).justifyContent(FlexAlign.Center)
+      } else {
+        List() {
+          ForEach(this.profiles, (p: Profile) => {
+            ListItem() {
+              this.profileRow(p)
+            }
+          }, (p: Profile): string => `${p.id}:${p.name}:${p.id === this.selectedId}`)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .borderRadius(12)
+        .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+        .divider({ strokeWidth: 0.5, color: $r('sys.color.ohos_id_color_list_separator'), startMargin: 38 })
       }
-      .layoutWeight(1)
-      .width('100%')
-      .backgroundColor('#F1F3F5')
-      .borderRadius(8)
-      .padding(8)
-      .onAppear((): void => this.logScroller.scrollEdge(Edge.Bottom))
+
+      Row() {
+        Text('日志').fontSize(12).fontColor(ACCENT)
+          .onClick((): void => { this.getUIContext().getRouter().pushUrl({ url: 'pages/Logs' }); })
+        Blank()
+        Text(this.version ? `Xray ${this.version}` : '').fontSize(11)
+          .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+      }.width('100%').padding({ left: 4, right: 4 })
     }
     .width('100%')
     .height('100%')
-    .padding(16)
+    .padding(14)
+    .backgroundColor($r('sys.color.ohos_id_color_sub_background'))
   }
 }

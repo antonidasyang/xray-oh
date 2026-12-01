@@ -31,6 +31,8 @@ export default class XrayVpnExtensionAbility extends VpnExtensionAbility {
   private heartbeatTimer: number = -1;
   private bundleName: string = '';
   private phase: Phase = 'DISCONNECTED';
+  private profileId: string = '';
+  private profileName: string = '';
   private stopping: boolean = false;
 
   async onCreate(want: Want): Promise<void> {
@@ -42,6 +44,8 @@ export default class XrayVpnExtensionAbility extends VpnExtensionAbility {
 
     const params = want.parameters ?? ({} as Record<string, Object>);
     const configText: string = (params['config'] as string) ?? '';
+    this.profileId = (params['profileId'] as string) ?? '';
+    this.profileName = (params['profileName'] as string) ?? '';
     if (!configText) {
       this.setPhase('ERROR', '没有收到配置');
       this.terminate();
@@ -249,7 +253,7 @@ export default class XrayVpnExtensionAbility extends VpnExtensionAbility {
   private setPhase(phase: Phase, info: string): void {
     this.phase = phase;
     log.info('phase', phase, info);
-    const payload: StatePayload = { phase, info };
+    const payload: StatePayload = { phase, info, profileId: this.profileId, profileName: this.profileName };
     this.publish(EV_STATE, JSON.stringify(payload));
   }
 
@@ -260,7 +264,9 @@ export default class XrayVpnExtensionAbility extends VpnExtensionAbility {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval((): void => {
-      const payload: HeartbeatPayload = { phase: this.phase, version: xray.version() };
+      const payload: HeartbeatPayload = {
+        phase: this.phase, version: xray.version(), profileId: this.profileId, profileName: this.profileName,
+      };
       this.publish(EV_HEARTBEAT, JSON.stringify(payload));
     }, HEARTBEAT_MS);
   }

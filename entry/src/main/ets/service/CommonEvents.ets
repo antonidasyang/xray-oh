@@ -15,9 +15,27 @@ export type Phase = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'STOPPING' | '
 export interface StatePayload {
   phase: Phase;
   info: string;
+  profileId: string;
+  profileName: string;
 }
 
 export interface HeartbeatPayload {
   phase: Phase;
   version: string;
+  profileId: string;
+  profileName: string;
+}
+
+// ---- PC tray (see TrayService) ----
+// EntryAbility -> BackGroundAbility: the tray icon is being removed and re-added;
+// the keepalive process that dies with it must not take that for an exit.
+export const EV_TRAY_REINSTALL = 'com.example.xrayoh.tray.reinstall';
+// BackGroundAbility -> EntryAbility: the user picked 退出 on the tray icon.
+export const EV_BG_TERMINATE = 'com.example.xrayoh.bg.terminate';
+// TrayService -> NoticeAbility: text for the small window a tray click opens.
+export const EV_NOTICE = 'com.example.xrayoh.tray.notice';
+
+export interface NoticePayload {
+  text: string;
+  done: boolean;
 }
