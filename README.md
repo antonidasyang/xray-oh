@@ -18,6 +18,8 @@ Xray-core 的鸿蒙 VPN 客户端（2in1 PC / 手机 / 平板）。系统 VPN �
 只需要提供 `outbounds`，其余部分应用会自动补上（见 `entry/src/main/ets/service/XrayConfig.ets`）：
 
 - 没有 `tun` 入站时，自动添加一个，tag 为 `tun-in`。
+- 其他入站（桌面配置里的 `socks`/`http` 本地代理端口）会被去掉并在日志里提示：VPN 模式下流量都从 TUN 进入。所以 Windows 上的配置可以直接粘贴。
+- `geoip:`/`geosite:` 规则可以直接用：应用自带 `geoip.dat`（geoip-lite）和 `geosite.dat`，来自 [XTLS/Xray-rules-dat](https://github.com/XTLS/Xray-rules-dat)，首次连接时复制到应用数据目录。更新数据用 `bash scripts/update_geodata.sh`。
 - 从 TUN 发往 53 端口的流量会交给 `dns` 出站，没有这个出站时自动添加，tag 为 `dns-out`。
 - 没有 `dns` 段时，使用 `1.1.1.1` 和 `8.8.8.8`。
 
@@ -99,5 +101,4 @@ cd golib && go mod edit -replace=github.com/xtls/xray-core=github.com/antonidasy
   - 鸿蒙给的 TUN fd 能否用非阻塞模式和 `F_DUPFD_CLOEXEC` 处理。
 - **还没做**：
   - 代理服务器用域名时的解析；
-  - geoip/geosite 数据文件（资源目录是应用的 `filesDir`，配置里用了 `geoip:`/`geosite:` 时需要先把 `.dat` 放进去）；
   - 流量统计、自动重连、托盘保活。

@@ -11,6 +11,7 @@ import {
 import {
   buildXrayConfig, BuiltConfig, TUN_MTU, TUN_V4, TUN_V4_PREFIX, TUN_DNS_V4, TUN_V6, TUN_V6_PREFIX,
 } from '../service/XrayConfig';
+import { ensureGeoData } from '../service/GeoData';
 import { logger } from '../util/Logger';
 
 const log = logger('XrayVpnAbility');
@@ -119,7 +120,17 @@ export default class XrayVpnExtensionAbility extends VpnExtensionAbility {
       return;
     }
 
-    const err = await xray.start(built.json, fd, this.context.filesDir);
+    let assetDir: string;
+    try {
+      assetDir = ensureGeoData(this.context);
+    } catch (e) {
+      this.setPhase('ERROR', `无法安装 geoip/geosite 数据：${(e as Error).message}`);
+      await this.shutdown();
+      this.terminate();
+      return;
+    }
+
+    const err = await xray.start(built.json, fd, assetDir);
     if (err) {
       this.setPhase('ERROR', err);
       await this.shutdown();

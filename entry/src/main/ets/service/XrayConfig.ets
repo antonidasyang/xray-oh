@@ -86,7 +86,20 @@ export function buildXrayConfig(userJson: string): BuiltConfig {
   const warnings: string[] = [];
 
   // --- TUN inbound ---
-  const inbounds = asArray(cfg['inbounds']);
+  // Local proxy inbounds (socks / http / mixed ... from a desktop config) serve no
+  // purpose under the VPN, where everything arrives through the TUN, and a port the
+  // system refuses to bind would stop Xray from starting at all: drop them.
+  const inbounds: Object[] = [];
+  for (const item of asArray(cfg['inbounds'])) {
+    const ib = asRecord(item);
+    const protocol = str(ib['protocol']);
+    if (protocol === 'tun') {
+      inbounds.push(item);
+    } else {
+      const where = ib['port'] !== undefined ? ` (端口 ${String(ib['port'])})` : '';
+      warnings.push(`已忽略 ${protocol || '未知'} 入站${where}：VPN 模式下流量都从 TUN 进入`);
+    }
+  }
   let tunTag = '';
   for (const item of inbounds) {
     const ib = asRecord(item);
